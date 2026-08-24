@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Proctoring - Strict Terminal</title>
+    
+    <!-- Libraries -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+    <style>
+        :root {
+            --sidebar-bg: #0f172a;
+            --main-bg: #ffffff;
+            --danger: #ef4444;
+            --success: #10b981;
+            --border: #334155;
+        }
+
+        body { 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; 
+            margin: 0; 
+            overflow: hidden; 
+            background: var(--main-bg);
+        }
+
+        .container { display: flex; height: 100vh; }
+
+        /* LEFT SIDE: BLANK EXAM AREA */
+        .main-content { 
+            flex: 1; 
+            padding: 60px; 
+            overflow-y: auto;
+            color: #1e293b;
+        }
+
+        .instructions {
+            max-width: 600px;
+            border-left: 4px solid var(--sidebar-bg);
+            padding-left: 20px;
+            margin-bottom: 40px;
+        }
+
+        /* RIGHT SIDE: PROCTORING SIDEBAR */
+        .sidebar { 
+            width: 380px; 
+            background: var(--sidebar-bg); 
+            color: white;
+            padding: 20px; 
+            display: flex; 
+            flex-direction: column; 
+            border-left: 2px solid var(--border);
+            box-shadow: -5px 0 15px rgba(0,0,0,0.2);
+        }
+
+        #video-container { 
+            position: relative; 
+            width: 100%; 
+            aspect-ratio: 4/3; 
+            background: #000; 
+            border-radius: 8px; 
+            overflow: hidden;
+            border: 2px solid var(--border);
+            margin-bottom: 20px;
+        }
+        
+        video, canvas { position: absolute; width: 100%; height: 100%; transform: scaleX(-1); object-fit: cover; }
+
+        #warning-banner { 
+            background: var(--danger); 
+            color: white; 
+            padding: 12px; 
+            border-radius: 6px; 
+            font-weight: bold; 
+            margin-bottom: 15px; 
+            display: none; 
+            text-align: center;
+            animation: blink 0.8s infinite;
+        }
+        @keyframes blink { 0% { opacity: 1; } 50% { opacity: 0.5; } 100% { opacity: 1; } }
+
+        /* Strike UI */
+        .strike-box { display: flex; gap: 15px; margin-bottom: 20px; justify-content: center; }
+        .strike { 
+            width: 45px; height: 45px; border-radius: 50%; border: 2px solid var(--border);
+            display: flex; align-items: center; justify-content: center; font-weight: bold; color: #475569;
+        }
+        .strike.filled { background: var(--danger); border-color: #fca5a5; color: white; box-shadow: 0 0 10px var(--danger); }
+
+        /* Audio UI */
+        .audio-monitor { background: #1e293b; padding: 15px; border-radius: 8px; margin-bottom: 15px; }
+        .audio-bar-bg { height: 8px; background: #334155; border-radius: 4px; overflow: hidden; margin-top: 8px; }
+        #audio-level { width: 0%; height: 100%; background: var(--success); transition: width 0.1s; }
+
+        /* Log */
+        #log { 
+            flex: 1; background: #000; padding: 10px; border-radius: 6px; 
+            font-family: 'Courier New', monospace; font-size: 0.75rem; 
+            overflow-y: auto; color: var(--success); border: 1px solid var(--border);
+        }
+
+        .status-badge { 
+            font-size: 0.7rem; background: var(--danger); color: white; 
+            padding: 2px 8px; border-radius: 10px; text-transform: uppercase; margin-left: 10px;
+        }
+    </style>
+</head>
+<body oncontextmenu="return false;">
+
+<div class="container">
+    <!-- LEFT SIDE: WORKSPACE -->
+    <div class="main-content">
+        <h1>Exam Workspace <span class="status-badge">Strict Monitoring Active</span></h1>
+        
+        <div class="instructions">
+            <h3>Mandatory Instructions:</h3>
+            <p>1. <b>Audio Silence:</b> Background noise or talking will trigger a strike.</p>
+            <p>2. <b>Visual Presence:</b> Ensure your full face is visible at all times.</p>
+            <p>3. <b>Focus:</b> Do not look away from the screen for more than 2 seconds.</p>
+            <p>4. <b>System:</b> Tab switching or minimizing the window is forbidden.</p>
+        </div>
+
+        <div style="border: 1px solid #e2e8f0; height: 300px; border-radius: 8px; padding: 20px; color: #94a3b8; text-align: center;">
+            <br><br><br>
+            [ EXAM CONTENT LOADED HERE ]
+            <p style="font-size: 0.9rem;">The proctoring system is watching for objects (phones), gaze, and noise.</p>
+        </div>
+    </div>
+
+    <!-- RIGHT SIDE: PROCTORING -->
+    <div class="sidebar">
+        <h2 style="margin: 0 0 20px 0; font-size: 1.1rem; letter-spacing: 1px;">PROCTOR CONSOLE</h2>
+        
+        <div id="warning-banner">STRIKE DETECTED</div>
+
+        <div id="video-container">
+            <video id="webcam" autoplay playsinline></video>
+            <canvas id="output_canvas"></canvas>
+        </div>
+
+        <div class="strike-box">
+            <div id="s1" class="strike">1</div>
+            <div id="s2" class="strike">2</div>
+            <div id="s3" class="strike">3</div>
+        </div>
+
+        <div class="audio-monitor">
+            <small id="audio-label" style="color: #94a3b8;">Environmental Noise Level</small>
+            <div class="audio-bar-bg">
+                <div id="audio-level"></div>
+            </div>
+        </div>
+
+        <div id="log">
+            <div style="color: #64748b;">> Initializing secure link...</div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const video = document.getElementById('webcam');
+    const warningBanner = document.getElementById('warning-banner');
+    const logBox = document.getElementById('log');
+    const audioLevelBar = document.getElementById('audio-level');
+    
+    let warningCount = 0;
+    let violationLog = [];
+    let lastViolationTime = 0;
+    let lookAwayTimer = null;
+
+    // --- STRICT CONFIG ---
+    const LOOK_AWAY_LIMIT = 2000; // 2 Seconds
+    const AUDIO_STRIKE_THRESHOLD = 40; // Sensitivity
+    const COOLDOWN = 5000; // Time between strikes
+
+    async function initProctoring() {
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+            video.srcObject = stream;
+            
+            setupStrictAudio(stream);
+
+            const objectModel = await cocoSsd.load();
+            const faceMesh = new FaceMesh({locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`});
+            
+            faceMesh.setOptions({ 
+                maxNumFaces: 2, 
+                refineLandmarks: true, 
+                minDetectionConfidence: 0.8 
+            });
+
+            faceMesh.onResults((results) => {
+                // Multi-person or No-face detection
+                if (results.multiFaceLandmarks.length > 1) triggerStrike("Multiple Persons");
+                else if (results.multiFaceLandmarks.length === 0) triggerStrike("Face Not Detected");
+                else {
+                    // Gaze Detection (Strict)
+                    const iris = results.multiFaceLandmarks[0][468];
+                    if (iris.x < 0.45 || iris.x > 0.55) {
+                        if (!lookAwayTimer) lookAwayTimer = Date.now();
+                        if (Date.now() - lookAwayTimer > LOOK_AWAY_LIMIT) triggerStrike("Gaze Violation");
+                    } else {
+                        lookAwayTimer = null;
+                    }
+                }
+            });
+
+            setInterval(async () => {
+                await faceMesh.send({image: video});
+                const predictions = await objectModel.detect(video);
+                predictions.forEach(p => {
+                    if (["cell phone", "laptop", "book"].includes(p.class)) triggerStrike(`Object: ${p.class}`);
+                });
+            }, 1000);
+
+        } catch (err) {
+            console.error("Access Denied", err);
+            alert("Camera/Mic access required.");
+        }
+    }
+
+    function setupStrictAudio(stream) {
+        const audioCtx = new AudioContext();
+        const analyser = audioCtx.createAnalyser();
+        const source = audioCtx.createMediaStreamSource(stream);
+        source.connect(analyser);
+        const data = new Uint8Array(analyser.frequencyBinCount);
+
+        let noiseDuration = 0;
+
+        function analyze() {
+            analyser.getByteFrequencyData(data);
+            let sum = 0;
+            for(let i=0; i<data.length; i++) sum += data[i] * data[i];
+            let rms = Math.sqrt(sum / data.length);
+
+            // Update UI
+            const vol = Math.min(rms * 2, 100);
+            audioLevelBar.style.width = vol + "%";
+            audioLevelBar.style.background = rms > AUDIO_STRIKE_THRESHOLD ? "var(--danger)" : "var(--success)";
+
+            if (rms > AUDIO_STRIKE_THRESHOLD) {
+                noiseDuration++;
+                if (noiseDuration > 80) { // Approx 1.5 seconds of sustained noise
+                    triggerStrike("Excessive Background Noise");
+                    noiseDuration = 0;
+                }
+            } else {
+                noiseDuration = Math.max(0, noiseDuration - 1);
+            }
+            requestAnimationFrame(analyze);
+        }
+        analyze();
+    }
+
+    // Tab Detection
+    document.addEventListener("visibilitychange", () => {
+        if (document.hidden) triggerStrike("Tab Switch Detected");
+    });
+
+    function triggerStrike(reason) {
+        const now = Date.now();
+        if (now - lastViolationTime < COOLDOWN) return;
+        
+        lastViolationTime = now;
+        warningCount++;
+        
+        // UI Updates
+        warningBanner.innerText = `STRIKE: ${reason.toUpperCase()}`;
+        warningBanner.style.display = 'block';
+        if (warningCount <= 3) document.getElementById(`s${warningCount}`).classList.add('filled');
+
+        // Snapshot
+        const canvas = document.createElement('canvas');
+        canvas.width = 640; canvas.height = 480;
+        canvas.getContext('2d').drawImage(video, 0, 0, 640, 480);
+        const img = canvas.toDataURL('image/jpeg', 0.5);
+
+        const time = new Date().toLocaleTimeString();
+        violationLog.push({ reason, time, img });
+
+        const logEntry = document.createElement('div');
+        logEntry.innerHTML = `<span style="color:var(--danger)">[${time}]</span> ${reason}`;
+        logBox.prepend(logEntry);
+
+        setTimeout(() => warningBanner.style.display = 'none', 3000);
+
+        if (warningCount >= 3) terminateSession();
+    }
+
+    function terminateSession() {
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF();
+        doc.text("EXAM VIOLATION REPORT", 20, 20);
+        let y = 40;
+        violationLog.forEach((log) => {
+            if(y > 250) { doc.addPage(); y = 20; }
+            doc.text(`${log.time}: ${log.reason}`, 20, y);
+            doc.addImage(log.img, 'JPEG', 140, y - 5, 40, 30);
+            y += 40;
+        });
+        doc.save("Strict_Proctor_Report.pdf");
+        alert("Session Terminated. 3 Strikes Reached. Report generated.");
+        window.location.reload();
+    }
+
+    initProctoring();
+</script>
+
+</body>
+</html>

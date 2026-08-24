@@ -1,0 +1,32 @@
+# ==============================================================================
+# AI PROCTORING SYSTEM - DEPENDENCIES (requirements.txt)
+# ==============================================================================
+
+# --- Computer Vision & Video Processing ---
+opencv-python>=4.8.0.76              # Real-time webcam video stream capture and image processing
+Pillow>=10.2.0                       # Snapshot manipulation and image formatting
+
+# --- Facial Landmark, Presence & Gaze Estimation (MediaPipe) ---
+mediapipe>=0.10.9                    # 468-point 3D Face Mesh and Iris gaze landmark tracking
+numpy>=1.26.0                        # Matrix calculations for iris coordinates and Euler angles
+
+# --- Object Detection (Banned Devices: Cell Phone, Laptop, Book) ---
+tensorflow>=2.15.0                   # Core TensorFlow deep learning engine (TF.js backend equivalent)
+ultralytics>=8.1.0                   # COCO pre-trained YOLO object detection (Phone/Book/Person detection)
+
+# --- Real-Time Audio RMS & Environmental Noise Detection ---
+PyAudio>=0.2.14                      # Microphone audio stream input handling
+sounddevice>=0.4.6                   # Cross-platform sound capture
+scipy>=1.11.0                        # Audio signal RMS calculations and noise threshold analysis
+
+# --- PDF Violation Report Generation ---
+reportlab>=4.1.0                     # PDF violation audit report generator (Python equivalent of jsPDF)
+fpdf2>=2.7.7                         # Lightweight PDF formatting with embedded violation snapshot images
+
+# --- Web Server / API Backend ---
+fastapi>=0.109.0                     # High-performance asynchronous backend server
+uvicorn>=0.27.0                      # ASGI server to run the proctoring service
+python-multipart>=0.0.9              # Handling candidate image uploads and snapshot evidence
+
+# --- Utilities ---
+python-dotenv>=1.0.1                 # Environment configuration
